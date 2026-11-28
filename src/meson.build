@@ -125,3 +125,10 @@ executable('testappchooser',
   ],
   include_directories: [root_inc],
 )
+
+initial_folder_test = executable('testfilechooser',
+  sources: 'testfilechooser.c',
+  dependencies: dependency('glib-2.0'),
+)
+
+test('filechooser-initial-folder', initial_folder_test)
