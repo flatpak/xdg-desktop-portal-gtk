@@ -40,6 +40,7 @@
 #include "xdg-desktop-portal-dbus.h"
 
 #include "filechooser.h"
+#include "filechooser-initial-folder.h"
 #include "request.h"
 #include "utils.h"
 #include "gtkbackports.h"
@@ -598,7 +599,10 @@ handle_open (XdpImplFileChooser *object,
   if (strcmp (method_name, "OpenFile") == 0)
     {
       if (g_variant_lookup (arg_options, "current_folder", "^&ay", &path))
-        gtk_file_chooser_set_current_folder (GTK_FILE_CHOOSER (dialog), path);
+        {
+          g_autofree char *folder = file_chooser_initial_folder (path);
+          gtk_file_chooser_set_current_folder (GTK_FILE_CHOOSER (dialog), folder);
+        }
     }
   else if (strcmp (method_name, "SaveFile") == 0)
     {
@@ -609,7 +613,10 @@ handle_open (XdpImplFileChooser *object,
        * are likely in the fuse filesystem
        */
       if (g_variant_lookup (arg_options, "current_folder", "^&ay", &path))
-        gtk_file_chooser_set_current_folder (GTK_FILE_CHOOSER (dialog), path);
+        {
+          g_autofree char *folder = file_chooser_initial_folder (path);
+          gtk_file_chooser_set_current_folder (GTK_FILE_CHOOSER (dialog), folder);
+        }
       if (g_variant_lookup (arg_options, "current_file", "^&ay", &path))
         gtk_file_chooser_select_filename (GTK_FILE_CHOOSER (dialog), path);
     }
@@ -620,7 +627,10 @@ handle_open (XdpImplFileChooser *object,
        * are likely in the fuse filesystem
        */
       if (g_variant_lookup (arg_options, "current_folder", "^&ay", &path))
-        gtk_file_chooser_set_current_folder (GTK_FILE_CHOOSER (dialog), path);
+        {
+          g_autofree char *folder = file_chooser_initial_folder (path);
+          gtk_file_chooser_set_current_folder (GTK_FILE_CHOOSER (dialog), folder);
+        }
 
       if (g_variant_lookup (arg_options, "files", "aay", &iter))
         {
