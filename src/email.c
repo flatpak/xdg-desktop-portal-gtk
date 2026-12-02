@@ -22,6 +22,34 @@
 #include "request.h"
 #include "utils.h"
 
+typedef struct
+{
+  GAppLaunchContext parent_instance;
+} EmailLaunchContext;
+
+typedef GAppLaunchContextClass EmailLaunchContextClass;
+
+G_DEFINE_TYPE (EmailLaunchContext, email_launch_context, G_TYPE_APP_LAUNCH_CONTEXT)
+
+static char *
+email_launch_context_get_startup_notify_id (GAppLaunchContext *context,
+                                            GAppInfo          *info G_GNUC_UNUSED,
+                                            GList             *files G_GNUC_UNUSED)
+{
+  return g_strdup (g_object_get_data (G_OBJECT (context), "activation-token"));
+}
+
+static void
+email_launch_context_class_init (EmailLaunchContextClass *klass)
+{
+  klass->get_startup_notify_id = email_launch_context_get_startup_notify_id;
+}
+
+static void
+email_launch_context_init (EmailLaunchContext *context G_GNUC_UNUSED)
+{
+}
+
 static gboolean
 compose_mail_mailto (GAppInfo       *info,
                      const char * const *addrs,
@@ -30,8 +58,10 @@ compose_mail_mailto (GAppInfo       *info,
                      const char     *subject,
                      const char     *body,
                      const char    **attachments,
+                     const char     *activation_token,
                      GError        **error)
 {
+  g_autoptr(GAppLaunchContext) context = NULL;
   g_autofree char *enc_subject = NULL;
   g_autofree char *enc_body = NULL;
   g_autoptr(GString) url = NULL;
@@ -93,7 +123,15 @@ compose_mail_mailto (GAppInfo       *info,
 
   g_debug ("Launching: %s\n", url->str);
 
-  success = g_app_info_launch_uris (info, uris, NULL, error);
+  if (activation_token && *activation_token)
+    {
+      /* GIO forwards the startup ID both to spawned and D-Bus-activated apps. */
+      context = g_object_new (email_launch_context_get_type (), NULL);
+      g_object_set_data_full (G_OBJECT (context), "activation-token",
+                              g_strdup (activation_token), g_free);
+    }
+
+  success = g_app_info_launch_uris (info, uris, context, error);
 
   return success;
 }
@@ -105,6 +143,7 @@ compose_mail (const char * const *addrs,
               const char  *subject,
               const char  *body,
               const char **attachments,
+              const char  *activation_token,
               GError     **error)
 {
   g_autoptr(GAppInfo) info = NULL;
@@ -116,7 +155,7 @@ compose_mail (const char * const *addrs,
       return FALSE;
     }
 
-  return compose_mail_mailto (info, addrs, cc, bcc, subject, body, attachments, error);
+  return compose_mail_mailto (info, addrs, cc, bcc, subject, body, attachments, activation_token, error);
 }
 
 static gboolean
@@ -133,6 +172,7 @@ handle_compose_email (XdpImplEmail *object,
   const char *address = NULL;
   const char *subject = NULL;
   const char *body = NULL;
+  const char *activation_token = NULL;
   const char *no_att[1] = { NULL };
   const char **attachments = no_att;
   guint response = 0;
@@ -153,6 +193,7 @@ handle_compose_email (XdpImplEmail *object,
   g_variant_lookup (arg_options, "subject", "&s", &subject);
   g_variant_lookup (arg_options, "body", "&s", &body);
   g_variant_lookup (arg_options, "attachments", "^a&s", &attachments);
+  g_variant_lookup (arg_options, "activation_token", "&s", &activation_token);
 
   if (address)
     {
@@ -174,7 +215,7 @@ handle_compose_email (XdpImplEmail *object,
   else
     addrs = g_strdupv ((char **)addresses);
 
-  if (!compose_mail ((const char * const *)addrs, cc, bcc, subject, body, attachments, NULL))
+  if (!compose_mail ((const char * const *)addrs, cc, bcc, subject, body, attachments, activation_token, NULL))
     response = 2;
 
   g_variant_builder_init (&opt_builder, G_VARIANT_TYPE_VARDICT);
