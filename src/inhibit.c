@@ -278,15 +278,15 @@ handle_close_fdo (XdpImplRequest *object,
                   gpointer data)
 {
   Request *request = (Request *)object;
-  guint cookie;
+  g_autofree guint *cookie = NULL;
 
   /* If we get a Close call before the Inhibit call returned,
-   * delay the uninhibit call until we have the cookie.
+   * delay the uninhibit call until we have the cookie. Zero is valid.
    */
-  cookie = GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (request), "cookie"));
+  cookie = g_object_steal_data (G_OBJECT (request), "cookie");
   if (cookie)
     org_freedesktop_screen_saver_call_un_inhibit (fdo_screensaver,
-                                                  cookie,
+                                                  *cookie,
                                                   NULL,
                                                   uninhibit_done_fdo,
                                                   NULL);
@@ -307,7 +307,7 @@ inhibit_done_fdo (GObject *source,
                   gpointer data)
 {
   g_autoptr(Request) request = data;
-  guint cookie = 0;
+  guint cookie;
   gboolean closed;
   g_autoptr(GError) error = NULL;
 
@@ -315,7 +315,10 @@ inhibit_done_fdo (GObject *source,
                                                          &cookie,
                                                          result,
                                                          &error))
-    g_warning ("Backend call failed: %s", error->message);
+    {
+      g_warning ("Backend call failed: %s", error->message);
+      return;
+    }
 
   closed = GPOINTER_TO_UINT (g_object_get_data (G_OBJECT (request), "closed"));
 
@@ -326,7 +329,12 @@ inhibit_done_fdo (GObject *source,
                                                   uninhibit_done_fdo,
                                                   NULL);
   else
-    g_object_set_data (G_OBJECT (request), "cookie", GUINT_TO_POINTER (cookie));
+    {
+      guint *stored_cookie = g_new (guint, 1);
+
+      *stored_cookie = cookie;
+      g_object_set_data_full (G_OBJECT (request), "cookie", stored_cookie, g_free);
+    }
 }
 
 static gboolean
