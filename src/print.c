@@ -162,7 +162,8 @@ print_dialog_handle_free (gpointer data)
   g_clear_object (&handle->external_parent);
   g_object_unref (handle->request);
   g_object_unref (handle->dialog);
-  close (handle->fd);
+  if (handle->fd >= 0)
+    close (handle->fd);
 
   g_free (handle);
 }
@@ -705,6 +706,7 @@ handle_prepare_print (XdpImplPrint *object,
   g_object_unref (page_setup);
 
   handle = g_new0 (PrintDialogHandle, 1);
+  handle->fd = -1;
   handle->impl = object;
   handle->invocation = invocation;
   handle->request = g_object_ref (request);
