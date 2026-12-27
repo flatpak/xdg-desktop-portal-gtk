@@ -32,6 +32,7 @@ static GSList *fdo_notifications;
 
 typedef struct
 {
+  int ref_count;
   char *app_id;
   char *id;
   guint32 notify_id;
@@ -43,9 +44,10 @@ typedef struct
 } FdoNotification;
 
 static void
-fdo_notification_free (gpointer data)
+fdo_notification_unref (FdoNotification *n)
 {
-  FdoNotification *n = data;
+  if (--n->ref_count > 0)
+    return;
 
   g_free (n->app_id);
   g_free (n->id);
@@ -168,7 +170,7 @@ notify_signal (GDBusConnection *connection,
     }
 
   fdo_notifications = g_slist_remove (fdo_notifications, n);
-  fdo_notification_free (n);
+  fdo_notification_unref (n);
 }
 
 static guchar
@@ -209,11 +211,17 @@ notification_sent (GObject      *source_object,
           warning_printed = TRUE;
         }
 
-      fdo_notifications = g_slist_remove (fdo_notifications, n);
-      fdo_notification_free (n);
+      /* It may have been removed while the call was pending */
+      if (g_slist_find (fdo_notifications, n))
+        {
+          fdo_notifications = g_slist_remove (fdo_notifications, n);
+          fdo_notification_unref (n);
+        }
 
       g_error_free (error);
     }
+
+  fdo_notification_unref (n);
 }
 
 static void
@@ -358,6 +366,8 @@ call_notify (GDBusConnection *connection,
   if (!g_variant_lookup (notification, "title", "&s", &title))
     title= "";
 
+  /* Released in notification_sent() */
+  fdo->ref_count++;
   g_dbus_connection_call (connection,
                           "org.freedesktop.Notifications",
                           "/org/freedesktop/Notifications",
@@ -407,7 +417,7 @@ fdo_remove_notification (GDBusConnection *connection,
         call_close (connection, n->notify_id);
 
       fdo_notifications = g_slist_remove (fdo_notifications, n);
-      fdo_notification_free (n);
+      fdo_notification_unref (n);
 
       return TRUE;
     }
@@ -429,6 +439,7 @@ fdo_add_notification (GDBusConnection *connection,
   if (n == NULL)
     {
       n = g_slice_new0 (FdoNotification);
+      n->ref_count = 1;
       n->app_id = g_strdup (app_id);
       n->id = g_strdup (id);
       n->notify_id = 0;
